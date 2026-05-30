@@ -1,0 +1,1376 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Markdown Viewer</title>
+<meta name="description" content="A lightweight, offline drag-and-drop Markdown viewer and editor.">
+
+<!-- Fonts load progressively from a CDN when online; the fallback stacks below
+     keep the viewer fully usable offline. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<style>
+  /* ===================== Design tokens ===================== */
+  :root {
+    --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+    --font-body: "Newsreader", Georgia, Cambria, "Times New Roman", serif;
+    --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", "Menlo", "Consolas", monospace;
+
+    --measure: 46rem;          /* comfortable reading column width */
+    --radius: 14px;
+    --radius-sm: 8px;
+    --transition: 180ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+
+  /* Warm "paper" light theme */
+  :root[data-theme="light"] {
+    --bg: #f5f0e8;
+    --bg-grad-a: #f7f2ea;
+    --bg-grad-b: #efe7da;
+    --surface: #fffdf9;
+    --surface-2: #f0e9dc;
+    --border: #e1d6c4;
+    --border-strong: #cdbfa6;
+    --text: #2b2722;
+    --text-soft: #5f574b;
+    --text-faint: #8a8071;
+    --accent: #b4502b;
+    --accent-soft: #f3e3d8;
+    --code-bg: #2b2722;
+    --code-text: #f3ece0;
+    --shadow: 0 1px 2px rgba(43, 39, 34, 0.05), 0 12px 32px -18px rgba(43, 39, 34, 0.30);
+  }
+
+  /* Warm dark theme */
+  :root[data-theme="dark"] {
+    --bg: #1a1714;
+    --bg-grad-a: #1d1916;
+    --bg-grad-b: #15120f;
+    --surface: #221e1a;
+    --surface-2: #2c2722;
+    --border: #36302a;
+    --border-strong: #4a4239;
+    --text: #ece4d8;
+    --text-soft: #b6ab9b;
+    --text-faint: #877c6c;
+    --accent: #e08a5f;
+    --accent-soft: #33271f;
+    --code-bg: #100e0c;
+    --code-text: #e8ddcc;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.30), 0 18px 40px -20px rgba(0, 0, 0, 0.65);
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { height: 100%; }
+
+  body {
+    margin: 0;
+    font-family: var(--font-body);
+    font-size: 19px;
+    line-height: 1.7;
+    color: var(--text);
+    background: var(--bg);
+    background-image: radial-gradient(120% 120% at 50% 0%, var(--bg-grad-a) 0%, var(--bg-grad-b) 100%);
+    background-attachment: fixed;
+    transition: background-color var(--transition), color var(--transition);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection { background: var(--accent-soft); color: var(--text); }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+    border-radius: 4px;
+  }
+
+  /* ===================== Top bar ===================== */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px clamp(16px, 4vw, 40px);
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    backdrop-filter: saturate(140%) blur(10px);
+    -webkit-backdrop-filter: saturate(140%) blur(10px);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar[hidden] { display: none; }
+
+  .file-meta { min-width: 0; display: flex; flex-direction: column; gap: 1px; margin-right: 6px; }
+  .file-name {
+    font-family: var(--font-mono);
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 38vw;
+  }
+  .file-stats {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    letter-spacing: 0.02em;
+    color: var(--text-faint);
+    text-transform: uppercase;
+  }
+
+  .spacer { flex: 1; }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-soft);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 8px 14px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: border-color var(--transition), color var(--transition),
+                background-color var(--transition), transform var(--transition);
+  }
+  .btn:hover { border-color: var(--border-strong); color: var(--text); }
+  .btn:active { transform: translateY(1px); }
+  .btn svg { width: 15px; height: 15px; flex: none; }
+  .btn.is-active { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+
+  .btn-icon { padding: 8px; border-radius: 50%; }
+  .btn-icon .moon { display: none; }
+  :root[data-theme="dark"] .btn-icon .sun { display: none; }
+  :root[data-theme="dark"] .btn-icon .moon { display: inline; }
+
+  /* ===================== Drop zone (empty state) ===================== */
+  .stage {
+    min-height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: clamp(24px, 6vw, 64px);
+  }
+  .stage[hidden] { display: none; }
+
+  .dropzone {
+    width: min(640px, 100%);
+    text-align: center;
+    background: var(--surface);
+    border: 2px dashed var(--border-strong);
+    border-radius: var(--radius);
+    padding: clamp(40px, 8vw, 72px) clamp(24px, 6vw, 56px);
+    box-shadow: var(--shadow);
+    cursor: pointer;
+    transition: border-color var(--transition), transform var(--transition),
+                background-color var(--transition);
+  }
+  .dropzone:hover { border-color: var(--accent); }
+  .dropzone[hidden] { display: none; }
+
+  .dz-icon {
+    width: 64px; height: 64px;
+    margin: 0 auto 22px;
+    color: var(--accent);
+    display: grid; place-items: center;
+    background: var(--accent-soft);
+    border-radius: 18px;
+  }
+  .dz-icon svg { width: 32px; height: 32px; }
+
+  .dz-title {
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: clamp(1.6rem, 4vw, 2.1rem);
+    line-height: 1.15;
+    margin: 0 0 8px;
+    letter-spacing: -0.01em;
+  }
+  .dz-sub { color: var(--text-soft); margin: 0 0 24px; font-size: 1.02rem; }
+  .dz-sub .browse { color: var(--accent); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+
+  .dz-hint {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-faint);
+  }
+  .dz-error {
+    margin-top: 18px;
+    color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    min-height: 1em;
+  }
+
+  /* ===================== Drag overlay ===================== */
+  .drag-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--bg) 70%, transparent);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  .drag-overlay.active { display: flex; }
+  .drag-card {
+    pointer-events: none;
+    border: 2.5px dashed var(--accent);
+    border-radius: var(--radius);
+    padding: 48px 64px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    font-family: var(--font-display);
+    font-weight: 600;
+    font-size: 1.5rem;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .drag-card svg { width: 28px; height: 28px; color: var(--accent); }
+
+  /* ===================== Rendered document ===================== */
+  .doc {
+    max-width: var(--measure);
+    margin: 0 auto;
+    padding: clamp(28px, 5vw, 56px) clamp(20px, 5vw, 32px) 30vh;
+  }
+  .doc[hidden] { display: none; }
+
+  .doc h1, .doc h2, .doc h3, .doc h4, .doc h5, .doc h6 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    line-height: 1.2;
+    letter-spacing: -0.011em;
+    color: var(--text);
+    margin: 1.9em 0 0.6em;
+  }
+  .doc > :first-child { margin-top: 0; }
+  .doc h1 { font-size: 2.35rem; font-weight: 700; }
+  .doc h2 { font-size: 1.75rem; padding-bottom: 0.28em; border-bottom: 1px solid var(--border); }
+  .doc h3 { font-size: 1.38rem; }
+  .doc h4 { font-size: 1.13rem; }
+  .doc h5 { font-size: 1rem; }
+  .doc h6 { font-size: 0.9rem; color: var(--text-soft); text-transform: uppercase; letter-spacing: 0.06em; }
+
+  .doc p { margin: 0 0 1.15em; }
+  .doc a { color: var(--accent); text-decoration: underline; text-underline-offset: 2.5px; text-decoration-thickness: 1px; }
+  .doc a:hover { text-decoration-thickness: 2px; }
+
+  .doc ul, .doc ol { margin: 0 0 1.15em; padding-left: 1.55em; }
+  .doc li { margin: 0.3em 0; }
+  .doc li::marker { color: var(--text-faint); }
+  .doc ul ul, .doc ul ol, .doc ol ul, .doc ol ol { margin: 0.3em 0; }
+
+  .md-task { display: inline-flex; align-items: baseline; gap: 0.55em; }
+  .md-task input { transform: translateY(1px); accent-color: var(--accent); }
+  .doc li:has(.md-task) { list-style: none; margin-left: -1.2em; }
+
+  .doc blockquote {
+    margin: 0 0 1.15em;
+    padding: 0.2em 1.1em;
+    border-left: 3px solid var(--accent);
+    color: var(--text-soft);
+    background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+  .doc blockquote p:last-child { margin-bottom: 0; }
+  .doc blockquote blockquote { margin-top: 0.6em; }
+
+  .doc code {
+    font-family: var(--font-mono);
+    font-size: 0.86em;
+    background: var(--surface-2);
+    padding: 0.15em 0.4em;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+  }
+  .doc pre {
+    position: relative;
+    margin: 0 0 1.4em;
+    background: var(--code-bg);
+    color: var(--code-text);
+    border-radius: var(--radius-sm);
+    padding: 1.05em 1.2em;
+    overflow-x: auto;
+    box-shadow: var(--shadow);
+    line-height: 1.55;
+  }
+  .doc pre code {
+    font-size: 0.82em;
+    background: none;
+    border: none;
+    padding: 0;
+    color: inherit;
+  }
+  .doc pre[data-lang]::before {
+    content: attr(data-lang);
+    position: absolute;
+    top: 0; right: 0;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--code-text);
+    opacity: 0.45;
+    padding: 7px 11px;
+  }
+
+  .doc table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 0 0 1.4em;
+    font-size: 0.95rem;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+  }
+  .doc th, .doc td { padding: 0.6em 0.9em; text-align: left; border-bottom: 1px solid var(--border); }
+  .doc thead th { background: var(--surface-2); font-family: var(--font-mono); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-soft); }
+  .doc tbody tr:nth-child(even) { background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
+  .doc tbody tr:last-child td { border-bottom: none; }
+
+  .doc hr { border: none; height: 1px; background: var(--border-strong); margin: 2.4em 0; }
+
+  .doc img { max-width: 100%; height: auto; border-radius: var(--radius-sm); margin: 0.4em 0; display: block; }
+
+  .doc del { color: var(--text-faint); }
+  .doc strong { font-weight: 600; color: var(--text); }
+
+  /* ===================== Editor ===================== */
+  .editor-wrap {
+    max-width: 62rem;
+    margin: 0 auto;
+    padding: clamp(20px, 4vw, 32px) clamp(16px, 5vw, 32px) 12vh;
+  }
+  .editor-wrap[hidden] { display: none; }
+  .editor {
+    display: block;
+    width: 100%;
+    min-height: 72vh;
+    resize: vertical;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    padding: 18px 20px;
+    tab-size: 2;
+    -moz-tab-size: 2;
+    box-shadow: var(--shadow);
+    transition: border-color var(--transition), background-color var(--transition), box-shadow var(--transition);
+  }
+  .editor:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .editor::placeholder { color: var(--text-faint); }
+
+  /* ===================== Toast ===================== */
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 26px;
+    transform: translateX(-50%) translateY(12px);
+    background: var(--text);
+    color: var(--bg);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    letter-spacing: 0.01em;
+    padding: 10px 18px;
+    border-radius: 999px;
+    box-shadow: var(--shadow);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--transition), transform var(--transition);
+    z-index: 60;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* ===================== Responsive ===================== */
+  @media (max-width: 660px) {
+    .btn .btn-label { display: none; }   /* collapse labelled buttons to icons */
+    .btn { padding: 9px; }
+    .file-name { max-width: 46vw; }
+  }
+
+  /* ===================== Motion & print ===================== */
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+
+  @media print {
+    .topbar, .drag-overlay, .editor-wrap, .toast { display: none !important; }
+    body { background: #fff; color: #000; }
+    .doc { max-width: none; padding: 0; }
+    .doc pre { box-shadow: none; border: 1px solid #ccc; }
+    .doc a { color: #000; }
+  }
+</style>
+</head>
+<body>
+
+  <header class="topbar" id="topbar" hidden>
+    <div class="file-meta">
+      <span class="file-name" id="fileName">document.md</span>
+      <span class="file-stats" id="fileStats"></span>
+    </div>
+    <div class="spacer"></div>
+
+    <button class="btn" id="editBtn" type="button" aria-label="Edit">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
+      <span class="btn-label">Edit</span>
+    </button>
+
+    <button class="btn" id="saveBtn" type="button" aria-label="Save">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>
+      <span class="btn-label">Save</span>
+    </button>
+
+    <button class="btn" id="openBtn" type="button" aria-label="Open file">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
+      <span class="btn-label">Open</span>
+    </button>
+
+    <button class="btn btn-icon" id="themeBtn" type="button" aria-label="Toggle colour theme" aria-pressed="false">
+      <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+    </button>
+  </header>
+
+  <main>
+    <div class="stage" id="stage" hidden>
+      <section class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Open a Markdown file">
+        <div class="dz-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+        </div>
+        <h1 class="dz-title">Drop a Markdown file</h1>
+        <p class="dz-sub">Drag a <code>.md</code> file anywhere on this page, or <span class="browse">browse&nbsp;to&nbsp;choose</span>.</p>
+        <p class="dz-hint">.md &nbsp;·&nbsp; .markdown &nbsp;·&nbsp; .txt &nbsp;·&nbsp; everything runs locally</p>
+        <p class="dz-error" id="dzError" role="alert"></p>
+      </section>
+    </div>
+
+    <article class="doc" id="doc" hidden></article>
+
+    <div class="editor-wrap" id="editorWrap" hidden>
+      <textarea class="editor" id="editor" spellcheck="false" aria-label="Markdown source editor" placeholder="Write Markdown here..."></textarea>
+    </div>
+  </main>
+
+  <div class="drag-overlay" id="dragOverlay">
+    <div class="drag-card">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+      Drop to open
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <input type="file" id="fileInput" accept=".md,.markdown,.mdown,.mkd,.mkdn,.mdwn,.text,.txt,text/markdown,text/plain" hidden>
+
+  <!-- The README is embedded here as the offline default document. When the
+       folder is served over http(s), the live README.md is fetched instead so
+       it stays in sync; this copy is the fallback for file:// usage. -->
+  <script type="text/markdown" id="defaultDoc">
+# Markdown Viewer
+
+A lightweight, single-file Markdown viewer. Drag a `.md` file onto the page and
+read it, rendered with comfortable typography. No installation, no build step,
+no dependencies, and it works offline.
+
+The entire application — markup, styles, parser, and logic — lives in one
+self-contained `md-viewer.html` file.
+
+---
+
+## Features
+
+- **Drag and drop** a Markdown file anywhere on the page, or click to browse.
+- **Swap files at any time** by dropping a new one — no need to reload.
+- **Self-contained and offline.** A single HTML file with zero dependencies.
+  Web fonts load from a CDN when you are online and fall back to clean system
+  fonts when you are not.
+- **Light and dark themes** that follow your operating system preference, with a
+  manual toggle for the current session.
+- **Reading stats** — word count and estimated reading time in the header.
+- **Print friendly.** `Ctrl` / `Cmd` + `P` produces a clean PDF of the rendered
+  document (interface chrome is hidden automatically).
+- **Accessible.** Semantic HTML, visible focus outlines, ARIA labelling, a
+  keyboard-operable drop zone, and `prefers-reduced-motion` support.
+- **Safe by default.** Embedded HTML is shown literally rather than executed, and
+  dangerous URL schemes are neutralized (see [Security and privacy](#security-and-privacy)).
+
+---
+
+## Getting started
+
+1. Save `md-viewer.html` anywhere on your machine.
+2. Open it in a modern browser (double-click, or right-click and choose your
+   browser).
+3. Drag a `.md` file onto the page, or click the drop zone to pick one.
+
+That is the whole setup. Nothing is uploaded, installed, or sent anywhere.
+
+> **Tip:** To swap documents, just drag another file onto the window at any
+> time. The view updates in place and scrolls back to the top.
+
+---
+
+## Interface
+
+| Control | Location | What it does |
+|---------|----------|--------------|
+| Drop zone | Center (empty state) | Click to browse, or drag a file onto it |
+| File name and stats | Top-left bar | Shows the current file plus word count and reading time |
+| **Open file** | Top-right bar | Opens the file picker to load a different document |
+| Theme toggle | Top-right bar | Switches between light and dark for the session |
+
+---
+
+## Supported Markdown
+
+The built-in parser covers the common Markdown and GitHub-Flavored Markdown
+(GFM) constructs you are most likely to use:
+
+- **Headings** — `#` through `######` (ATX style).
+- **Emphasis** — `**bold**`, `*italic*`, `***bold italic***`, and `~~strikethrough~~`.
+  Underscores (`_italic_`, `__bold__`) work too, with word-boundary handling so
+  `snake_case_names` are left alone.
+- **Inline code** — `` `like this` ``.
+- **Fenced code blocks** — with an optional language label shown in the corner.
+- **Links and images** — `[text](url "optional title")` and
+  `![alt](url "optional title")`.
+- **Blockquotes** — `>`, including nesting and other blocks inside them.
+- **Lists** — unordered (`-`, `*`, `+`) and ordered (`1.`, `1)`), with arbitrary
+  nesting by indentation.
+- **Task lists** — `- [ ]` and `- [x]`, rendered as checkboxes.
+- **Tables** — GFM tables with per-column alignment (`:---`, `:--:`, `---:`).
+- **Horizontal rules** — `---`, `***`, or `___`.
+- **Line breaks** — two trailing spaces force a hard break; single newlines
+  inside a paragraph collapse to a space.
+
+Fenced code and tables look like this in source form:
+
+~~~
+```js
+const greeting = "hello";
+```
+
+| Item  | Qty | Price |
+|:------|:---:|------:|
+| Apple |  3  |  1.20 |
+~~~
+
+---
+
+## Not supported (by design or scope)
+
+To keep the file small and predictable, a few things are intentionally left out:
+
+- **Rendering of raw or embedded HTML.** Any HTML in a document is displayed as
+  literal text, not executed. This is a deliberate safety choice; see
+  [Customization](#customization) if you need to change it.
+- **Syntax highlighting.** Code blocks show a language label but are not
+  token-colored.
+- **Bare-URL autolinking.** Only explicit `[text](url)` links become clickable.
+- **Indented (four-space) code blocks** — use fenced blocks instead.
+- **Setext headings** (`===` / `---` underlines) — a line of dashes is treated
+  as a horizontal rule.
+- **YAML front matter, footnotes, definition lists, math/LaTeX, and admonition
+  or callout blocks.**
+- **Code blocks nested inside list items** may not render as expected.
+
+If any of these would be useful, they can be added — see the notes below.
+
+---
+
+## Security and privacy
+
+- **Everything is local.** Files are read in the browser with the `FileReader`
+  API. Nothing is uploaded, and there is no analytics or telemetry of any kind.
+- **HTML is escaped.** Source text is HTML-escaped before parsing, so a `.md`
+  file cannot inject or run markup or scripts in the viewer.
+- **URL screening.** `javascript:`, `vbscript:`, and `data:text/html` URLs in
+  links and images are replaced with a harmless `#`.
+
+These defaults make the viewer safe to use with documents from varied or
+untrusted sources.
+
+---
+
+## Browser support
+
+Designed for current, evergreen browsers (recent Chrome, Edge, Firefox, and
+Safari). The styling uses modern CSS — `color-mix()`, `:has()`, and
+`backdrop-filter` — which degrade gracefully on older engines: visual polish may
+be reduced, but the layout and rendering remain usable.
+
+Because local files open under the `file://` protocol, **relative image paths**
+in a document only resolve if the referenced images sit alongside the file.
+Absolute URLs (e.g. `https://...`) always work.
+
+---
+
+## Customization
+
+The most common adjustments are quick edits inside `md-viewer.html`.
+
+- **Colors and fonts.** Edit the CSS custom properties near the top of the
+  `<style>` block. `--accent` controls the highlight color; `--font-display`,
+  `--font-body`, and `--font-mono` set the typefaces; `--measure` controls the
+  reading column width.
+- **Swap the fonts entirely.** Replace the Google Fonts `<link>` in the
+  `<head>` and update the matching `--font-*` variables. The fallback stacks
+  keep things readable if you remove the link altogether.
+- **Reading speed.** The estimate assumes ~225 words per minute. Change the
+  divisor in the `readingStats` function to adjust.
+- **Render raw HTML instead of escaping it.** This is possible but changes the
+  security posture: a document could then run embedded scripts. Only do this for
+  fully trusted files, and verify the change with your team before using it in a
+  regulated or shared context.
+
+---
+
+## How it is built
+
+`md-viewer.html` is a single file with three parts: the page markup and CSS, a
+small hand-written Markdown-to-HTML parser, and the drag-and-drop application
+logic. The parser is pure (string in, string out) and was validated against a
+suite of test cases covering escaping, nested lists and blockquotes, table
+alignment, fenced code, task lists, and URL-scheme handling.
+
+### Project files
+
+~~~
+md-viewer.html   # the entire application — open this in a browser
+README.md        # this file
+~~~
+
+---
+
+## License
+
+This tool is yours to use and modify. Drop in your organization's standard
+license here if you plan to share or distribute it.</script>
+
+<script>
+/* ====================================================================
+ * Markdown parser (verified with a Node test suite, inlined verbatim)
+ * ================================================================== */
+
+// Escape the three HTML-significant characters. Quotes are intentionally left
+// alone here and handled separately for attribute contexts (see attrEsc).
+function esc(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+// Escape ONLY quotes for use inside an HTML attribute value. The surrounding
+// text has already passed through esc(), so &, <, > are done; double-escaping
+// the ampersand here would corrupt entities, so we deliberately skip it.
+function attrEsc(s) {
+  return String(s).replace(/"/g, '&quot;');
+}
+
+// Block obviously dangerous URL schemes. Operates on already-escaped text.
+function safeUrl(u) {
+  const t = String(u).trim();
+  if (/^javascript:/i.test(t) || /^vbscript:/i.test(t) || /^data:text\/html/i.test(t)) {
+    return '#';
+  }
+  return t;
+}
+
+/* --------------------------------- Inline -------------------------------- */
+
+function inline(text) {
+  // 0) Escape literal HTML first. Doing it here (at the leaves) rather than
+  //    globally means block-level markers such as ">" are still intact when the
+  //    block parser inspects raw lines. Markdown punctuation (* _ [ ] ( ) ` ~ !)
+  //    is not escaped, so the transforms below still match.
+  text = esc(text);
+
+  // 1) Protect inline code spans so their contents are never treated as markup.
+  const codes = [];
+  text = text.replace(/`([^`]+?)`/g, (_m, c) => {
+    codes.push(c);
+    return '\u0001' + (codes.length - 1) + '\u0001';
+  });
+
+  // 2) Images (must run before links because of the leading "!").
+  text = text.replace(
+    /!\[([^\]]*)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g,
+    (_m, alt, url, title) =>
+      `<img src="${attrEsc(safeUrl(url))}" alt="${attrEsc(alt)}" loading="lazy"` +
+      (title ? ` title="${attrEsc(title)}"` : '') + '>'
+  );
+
+  // 3) Links.
+  text = text.replace(
+    /\[([^\]]+)\]\(([^)\s]+)(?:\s+"([^"]*)")?\)/g,
+    (_m, txt, url, title) =>
+      `<a href="${attrEsc(safeUrl(url))}"` +
+      (title ? ` title="${attrEsc(title)}"` : '') +
+      ' rel="noopener noreferrer" target="_blank">' + txt + '</a>'
+  );
+
+  // 4) Emphasis. Bold-italic first, then bold, then italic.
+  text = text.replace(/\*\*\*([^*]+?)\*\*\*/g, '<strong><em>$1</em></strong>');
+  text = text.replace(/___([^_]+?)___/g, '<strong><em>$1</em></strong>');
+  text = text.replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>');
+  text = text.replace(/__([^_]+?)__/g, '<strong>$1</strong>');
+  text = text.replace(/\*([^*\n]+?)\*/g, '<em>$1</em>');
+  // Underscore italic only at word boundaries (avoids snake_case_words).
+  text = text.replace(/(^|[^\w])_([^_\n]+?)_(?=[^\w]|$)/g, '$1<em>$2</em>');
+
+  // 5) Strikethrough.
+  text = text.replace(/~~([^~]+?)~~/g, '<del>$1</del>');
+
+  // 6) Restore protected code spans (contents already escaped globally).
+  text = text.replace(/\u0001(\d+)\u0001/g, (_m, i) => `<code>${codes[+i]}</code>`);
+
+  return text;
+}
+
+/* --------------------------------- Tables -------------------------------- */
+
+function splitRow(line) {
+  let l = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return l.split('|').map((s) => s.trim());
+}
+
+function isDelimiterRow(line) {
+  if (line.indexOf('-') === -1 || line.indexOf('|') === -1) return false;
+  const cells = splitRow(line);
+  return cells.length > 0 && cells.every((c) => /^:?-+:?$/.test(c));
+}
+
+function alignFromDelim(cell) {
+  const t = cell.trim();
+  const left = t.startsWith(':');
+  const right = t.endsWith(':');
+  if (left && right) return 'center';
+  if (right) return 'right';
+  if (left) return 'left';
+  return '';
+}
+
+function renderTable(headerLine, delimLine, bodyLines) {
+  const aligns = splitRow(delimLine).map(alignFromDelim);
+  const headers = splitRow(headerLine);
+
+  let html = '<table><thead><tr>';
+  headers.forEach((h, idx) => {
+    const a = aligns[idx] ? ` style="text-align:${aligns[idx]}"` : '';
+    html += `<th${a}>${inline(h)}</th>`;
+  });
+  html += '</tr></thead><tbody>';
+
+  for (const row of bodyLines) {
+    const cells = splitRow(row);
+    html += '<tr>';
+    for (let idx = 0; idx < headers.length; idx++) {
+      const a = aligns[idx] ? ` style="text-align:${aligns[idx]}"` : '';
+      html += `<td${a}>${inline(cells[idx] != null ? cells[idx] : '')}</td>`;
+    }
+    html += '</tr>';
+  }
+  html += '</tbody></table>';
+  return html;
+}
+
+/* ---------------------------------- Lists -------------------------------- */
+
+function renderItemText(text) {
+  // GitHub-style task list item.
+  const tm = text.match(/^\[([ xX])\]\s+([\s\S]*)$/);
+  if (tm) {
+    const checked = tm[1].toLowerCase() === 'x';
+    return (
+      `<label class="md-task"><input type="checkbox" disabled${checked ? ' checked' : ''}> ` +
+      inline(tm[2]) + '</label>'
+    );
+  }
+  return inline(text);
+}
+
+function renderList(lines) {
+  // Flatten the captured region into items carrying their indent depth.
+  const items = [];
+  let cur = null;
+  for (const raw of lines) {
+    const m = raw.match(/^(\s*)([-*+]|\d+[.)])\s+([\s\S]*)$/);
+    if (m) {
+      const indent = m[1].replace(/\t/g, '  ').length;
+      cur = { indent, ordered: /\d/.test(m[2]), text: m[3] };
+      items.push(cur);
+    } else if (cur && raw.trim() !== '') {
+      cur.text += ' ' + raw.trim(); // wrapped continuation of the current item
+    }
+  }
+  if (!items.length) return '';
+
+  // Build a tree from indentation, then render recursively. Greater indent
+  // => child of the previous item; equal indent => sibling.
+  const root = { children: [] };
+  const stack = [{ indent: -1, node: root }];
+  for (const it of items) {
+    while (stack.length > 1 && it.indent <= stack[stack.length - 1].indent) {
+      stack.pop();
+    }
+    const parent = stack[stack.length - 1].node;
+    const node = { ordered: it.ordered, text: it.text, children: [] };
+    parent.children.push(node);
+    stack.push({ indent: it.indent, node });
+  }
+
+  function renderNodes(nodes) {
+    if (!nodes.length) return '';
+    let html = '';
+    let i = 0;
+    while (i < nodes.length) {
+      const ordered = nodes[i].ordered;
+      const tag = ordered ? 'ol' : 'ul';
+      html += `<${tag}>`;
+      while (i < nodes.length && nodes[i].ordered === ordered) {
+        const n = nodes[i];
+        html += '<li>' + renderItemText(n.text) + renderNodes(n.children) + '</li>';
+        i++;
+      }
+      html += `</${tag}>`;
+    }
+    return html;
+  }
+
+  return renderNodes(root.children);
+}
+
+/* --------------------------- Fenced code extraction ---------------------- */
+
+// Replace fenced code blocks with placeholders BEFORE escaping, so their raw
+// contents survive untouched and can be escaped exactly once on restore.
+function extractFences(md, blocks) {
+  const lines = md.split('\n');
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    const open = lines[i].match(/^([ \t]*)(`{3,}|~{3,})[ \t]*([^`\n]*)$/);
+    if (open) {
+      const fenceChar = open[2][0];
+      const fenceLen = open[2].length;
+      const lang = open[3].trim();
+      const codeLines = [];
+      i++;
+      while (i < lines.length) {
+        const close = lines[i].match(/^([ \t]*)(`{3,}|~{3,})[ \t]*$/);
+        if (close && close[2][0] === fenceChar && close[2].length >= fenceLen) {
+          i++;
+          break;
+        }
+        codeLines.push(lines[i]);
+        i++;
+      }
+      blocks.push({ lang, code: codeLines.join('\n') });
+      out.push('\u0000CB' + (blocks.length - 1) + '\u0000');
+    } else {
+      out.push(lines[i]);
+      i++;
+    }
+  }
+  return out.join('\n');
+}
+
+/* ----------------------------- Block parser ------------------------------ */
+
+const RE_HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+const RE_HR = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+const RE_LIST = /^(\s*)([-*+]|\d+[.)])\s+/;
+const RE_QUOTE = /^\s*>/;
+const RE_CB = /^\u0000CB(\d+)\u0000\s*$/;
+
+function parseBlocks(text) {
+  const lines = text.split('\n');
+  let html = '';
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    if (/^\s*$/.test(line)) { i++; continue; }                 // blank line
+
+    const cb = line.match(RE_CB);                              // code-block placeholder
+    if (cb) { html += '\u0000CB' + cb[1] + '\u0000'; i++; continue; }
+
+    const h = line.match(RE_HEADING);                          // heading
+    if (h) { const l = h[1].length; html += `<h${l}>${inline(h[2])}</h${l}>`; i++; continue; }
+
+    if (RE_HR.test(line)) { html += '<hr>'; i++; continue; }   // horizontal rule
+
+    if (RE_QUOTE.test(line)) {                                 // blockquote (recursive)
+      const buf = [];
+      while (i < lines.length && RE_QUOTE.test(lines[i])) {
+        buf.push(lines[i].replace(/^\s*>\s?/, ''));
+        i++;
+      }
+      html += '<blockquote>' + parseBlocks(buf.join('\n')) + '</blockquote>';
+      continue;
+    }
+
+    if (line.indexOf('|') !== -1 && i + 1 < lines.length && isDelimiterRow(lines[i + 1])) {
+      const header = lines[i];                                 // GFM table
+      const delim = lines[i + 1];
+      i += 2;
+      const body = [];
+      while (i < lines.length && lines[i].indexOf('|') !== -1 && lines[i].trim() !== '') {
+        body.push(lines[i]); i++;
+      }
+      html += renderTable(header, delim, body);
+      continue;
+    }
+
+    if (RE_LIST.test(line)) {                                  // list (with nesting)
+      const buf = [];
+      while (i < lines.length) {
+        const l = lines[i];
+        if (RE_LIST.test(l)) { buf.push(l); i++; continue; }
+        if (l.trim() !== '' && /^\s+\S/.test(l)) { buf.push(l); i++; continue; }
+        if (/^\s*$/.test(l)) {
+          // A blank line continues the list only if more items follow.
+          let j = i + 1;
+          while (j < lines.length && /^\s*$/.test(lines[j])) j++;
+          if (j < lines.length && RE_LIST.test(lines[j])) { i = j; continue; }
+          break;
+        }
+        break;
+      }
+      html += renderList(buf);
+      continue;
+    }
+
+    // Paragraph: gather consecutive lines until a blank line or block starter.
+    const buf = [];
+    while (
+      i < lines.length &&
+      !/^\s*$/.test(lines[i]) &&
+      !RE_HEADING.test(lines[i]) &&
+      !RE_QUOTE.test(lines[i]) &&
+      !RE_LIST.test(lines[i]) &&
+      !RE_CB.test(lines[i]) &&
+      !RE_HR.test(lines[i]) &&
+      !(lines[i].indexOf('|') !== -1 && i + 1 < lines.length && isDelimiterRow(lines[i + 1]))
+    ) {
+      buf.push(lines[i]); i++;
+    }
+    let para = buf.join('\n');
+    para = para.replace(/ {2,}\n/g, '\u0002'); // two+ trailing spaces => hard break (placeholder)
+    para = para.replace(/\n/g, ' ');           // soft breaks collapse to spaces
+    html += '<p>' + inline(para).replace(/\u0002/g, '<br>') + '</p>';
+  }
+
+  return html;
+}
+
+/* -------------------------------- Orchestrate ---------------------------- */
+
+function renderMarkdown(src) {
+  const blocks = [];
+  let md = String(src).replace(/\r\n?/g, '\n');
+  md = extractFences(md, blocks); // pull fenced code out first (raw, unescaped)
+  let html = parseBlocks(md);     // build block-level HTML (text escaped at the leaves)
+
+  // Restore fenced code blocks, escaping their raw contents exactly once.
+  html = html.replace(/\u0000CB(\d+)\u0000/g, (_m, i) => {
+    const b = blocks[+i];
+    const langClass = b.lang ? ` class="language-${attrEsc(b.lang)}"` : '';
+    const dataLang = b.lang ? ` data-lang="${attrEsc(b.lang)}"` : '';
+    return `<pre${dataLang}><code${langClass}>${esc(b.code)}</code></pre>`;
+  });
+
+  return html;
+}
+
+/* ====================================================================
+ * Viewer + editor application logic
+ * ================================================================== */
+(function () {
+  'use strict';
+
+  var root = document.documentElement;
+  var topbar = document.getElementById('topbar');
+  var stage = document.getElementById('stage');
+  var dropzone = document.getElementById('dropzone');
+  var doc = document.getElementById('doc');
+  var editorWrap = document.getElementById('editorWrap');
+  var editor = document.getElementById('editor');
+  var fileInput = document.getElementById('fileInput');
+  var fileName = document.getElementById('fileName');
+  var fileStats = document.getElementById('fileStats');
+  var dzError = document.getElementById('dzError');
+  var openBtn = document.getElementById('openBtn');
+  var editBtn = document.getElementById('editBtn');
+  var saveBtn = document.getElementById('saveBtn');
+  var themeBtn = document.getElementById('themeBtn');
+  var dragOverlay = document.getElementById('dragOverlay');
+  var toast = document.getElementById('toast');
+  var defaultDocEl = document.getElementById('defaultDoc');
+
+  // Icons swapped on the edit/preview toggle (pencil <-> eye).
+  var ICON_EDIT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>';
+  var ICON_PREVIEW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
+
+  // ----- State -----
+  var currentSource = '';        // raw markdown currently loaded
+  var currentName = 'document.md';
+  var editing = false;           // edit mode vs preview mode
+  var dirty = false;             // edits not yet written to a file
+  var fileHandle = null;         // FileSystemFileHandle when the browser supports it
+  var desktopPath = null;        // absolute path of the open file in the desktop (Electron) build
+  var supportsFSA = (typeof window.showSaveFilePicker === 'function');
+  var toastTimer = null;
+
+  /* ---- Theme: follow the OS preference, with an in-session manual toggle. ---- */
+  function systemPrefersDark() {
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  }
+  function applyTheme(theme) {
+    root.setAttribute('data-theme', theme);
+    themeBtn.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
+  }
+  applyTheme(systemPrefersDark() ? 'dark' : 'light');
+  themeBtn.addEventListener('click', function () {
+    applyTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  });
+
+  /* ---- Small helpers ---- */
+  function setError(msg) { dzError.textContent = msg || ''; }
+
+  function readingStats(text) {
+    var words = (text.trim().match(/\S+/g) || []).length;
+    var minutes = Math.max(1, Math.round(words / 225));
+    return words.toLocaleString() + ' words \u00b7 ' + minutes + ' min read';
+  }
+
+  function showToast(msg) {
+    toast.textContent = msg;
+    toast.classList.add('show');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.classList.remove('show'); }, 1800);
+  }
+
+  /* ---- View <-> edit toggling ---- */
+  function setEditButton() {
+    if (editing) {
+      editBtn.innerHTML = ICON_PREVIEW + '<span class="btn-label">Preview</span>';
+      editBtn.setAttribute('aria-label', 'Preview');
+      editBtn.classList.add('is-active');
+    } else {
+      editBtn.innerHTML = ICON_EDIT + '<span class="btn-label">Edit</span>';
+      editBtn.setAttribute('aria-label', 'Edit');
+      editBtn.classList.remove('is-active');
+    }
+  }
+
+  function renderPreview() {
+    try {
+      doc.innerHTML = renderMarkdown(currentSource);
+    } catch (err) {
+      setError('Could not render this document.');
+      console.error(err);
+      return;
+    }
+    fileStats.textContent = readingStats(doc.textContent || '');
+  }
+
+  function enterEdit() {
+    editor.value = currentSource;
+    editing = true;
+    doc.hidden = true;
+    editorWrap.hidden = false;
+    setEditButton();
+    editor.focus();
+  }
+
+  function enterPreview() {
+    if (editing) currentSource = editor.value; // capture edits made in the textarea
+    editing = false;
+    editorWrap.hidden = true;
+    doc.hidden = false;
+    setEditButton();
+    renderPreview();
+    window.scrollTo(0, 0);
+  }
+
+  function toggleEdit() { if (editing) enterPreview(); else enterEdit(); }
+
+  /* ---- Loading a document ---- */
+  function loadMarkdown(name, text) {
+    currentName = name || 'document.md';
+    currentSource = String(text);
+    dirty = false;
+    fileHandle = null;          // a freshly loaded file gets its own save target
+    desktopPath = null;         // ...and its own desktop path (set after a native open/save)
+    editing = false;
+    stage.hidden = true;
+    dropzone.hidden = true;
+    editorWrap.hidden = true;
+    doc.hidden = false;
+    topbar.hidden = false;
+    fileName.textContent = currentName;
+    fileName.title = currentName;
+    setError('');
+    setEditButton();
+    renderPreview();
+    window.scrollTo(0, 0);
+  }
+
+  // Sync the in-memory source with the textarea before reading it out.
+  function currentMarkdown() {
+    if (editing) currentSource = editor.value;
+    return currentSource;
+  }
+
+  function confirmDiscardIfDirty() {
+    if (!dirty) return true;
+    try {
+      return window.confirm('You have unsaved changes. Discard them and load the new file?');
+    } catch (e) {
+      return true; // confirm unavailable (e.g. sandboxed) -> proceed
+    }
+  }
+
+  function handleFile(file) {
+    if (!file) return;
+    if (!confirmDiscardIfDirty()) return;
+    setError('');
+    var reader = new FileReader();
+    reader.onload = function () { loadMarkdown(file.name, String(reader.result)); };
+    reader.onerror = function () { setError('Sorry \u2014 that file could not be read.'); };
+    reader.readAsText(file);
+  }
+
+  /* ---- Saving ---- */
+  // Keep a Markdown extension; ".md" is forced if the name has another one.
+  function targetFileName() {
+    var n = currentName || 'document.md';
+    if (/\.(md|markdown|mdown|mkd|mkdn|mdwn)$/i.test(n)) return n;
+    return n.replace(/\.[^.\/]+$/, '') + '.md';
+  }
+
+  function downloadMarkdown(text, name) {
+    var blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function saveViaPicker(text, name) {
+    // First save prompts for a location; later saves reuse the same handle.
+    var chain = fileHandle
+      ? Promise.resolve(fileHandle)
+      : window.showSaveFilePicker({
+          suggestedName: name,
+          types: [{ description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown'] } }]
+        });
+    return chain.then(function (handle) {
+      fileHandle = handle;
+      return handle.createWritable();
+    }).then(function (writable) {
+      return writable.write(text).then(function () { return writable.close(); });
+    }).then(function () {
+      if (fileHandle && fileHandle.name) {
+        currentName = fileHandle.name;
+        fileName.textContent = currentName;
+        fileName.title = currentName;
+      }
+    });
+  }
+
+  function saveFile() {
+    // Desktop (Electron) build: save through the native dialog / direct file write.
+    if (window.desktopBridge) { saveDesktop(); return; }
+    var text = currentMarkdown();
+    var name = targetFileName();
+    if (supportsFSA) {
+      saveViaPicker(text, name).then(function () {
+        dirty = false;
+        showToast('Saved');
+      }).catch(function (err) {
+        if (err && err.name === 'AbortError') return; // user cancelled the picker
+        console.error(err);
+        downloadMarkdown(text, name);                 // fall back to a download
+        dirty = false;
+        showToast('Downloaded');
+      });
+    } else {
+      downloadMarkdown(text, name);
+      dirty = false;
+      showToast('Downloaded');
+    }
+  }
+
+  /* ---- Desktop (Electron) integration: native open & save ----
+     These run only inside the packaged desktop app, where window.desktopBridge
+     is injected by preload.js. In a plain browser they are simply never called,
+     so the original browser behaviour above is preserved unchanged. */
+  function openDesktop() {
+    if (!confirmDiscardIfDirty()) return;
+    window.desktopBridge.openFile().then(function (res) {
+      if (!res || res.canceled) return;        // user cancelled the dialog
+      loadMarkdown(res.name, res.text);
+      desktopPath = res.path;                  // remember the source for in-place Save
+    }).catch(function (err) {
+      console.error(err);
+      setError('Sorry \u2014 that file could not be opened.');
+    });
+  }
+
+  function saveDesktopAs(text, name) {
+    window.desktopBridge.saveFileAs(name, text).then(function (res) {
+      if (!res || res.canceled) return;        // user cancelled the dialog
+      desktopPath = res.path;
+      currentName = res.name;
+      fileName.textContent = currentName;
+      fileName.title = currentName;
+      dirty = false;
+      showToast('Saved');
+    }).catch(function (err) {
+      console.error(err);
+      setError('Sorry \u2014 the file could not be saved.');
+    });
+  }
+
+  function saveDesktop() {
+    var text = currentMarkdown();
+    var name = targetFileName();
+    if (desktopPath) {
+      // A location is already known (opened or previously saved) -> write in place, no prompt.
+      window.desktopBridge.writeFile(desktopPath, text).then(function (r) {
+        if (r && r.ok) { dirty = false; showToast('Saved'); }
+        else { saveDesktopAs(text, name); }    // path no longer writable -> ask again
+      }).catch(function () { saveDesktopAs(text, name); });
+    } else {
+      saveDesktopAs(text, name);                // first save -> choose a location
+    }
+  }
+
+  /* ---- Wiring ---- */
+  editor.addEventListener('input', function () { dirty = true; });
+  editBtn.addEventListener('click', toggleEdit);
+  saveBtn.addEventListener('click', saveFile);
+
+  function pickFile() {
+    // Desktop build: open through the native file dialog instead of the hidden <input>.
+    if (window.desktopBridge) { openDesktop(); return; }
+    fileInput.value = ''; fileInput.click();
+  }
+  dropzone.addEventListener('click', pickFile);
+  dropzone.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickFile(); }
+  });
+  openBtn.addEventListener('click', pickFile);
+  fileInput.addEventListener('change', function () {
+    if (fileInput.files && fileInput.files[0]) handleFile(fileInput.files[0]);
+  });
+
+  // Ctrl / Cmd + S saves instead of triggering the browser's page-save dialog.
+  window.addEventListener('keydown', function (e) {
+    if (window.desktopBridge) return;          // desktop build: the native menu owns Ctrl+S
+    if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'S')) {
+      e.preventDefault();
+      saveFile();
+    }
+  });
+
+  // Warn before leaving with unsaved edits.
+  window.addEventListener('beforeunload', function (e) {
+    if (window.desktopBridge) return;          // desktop build: quit is confirmed natively (see main.js)
+    if (dirty) { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  /* ---- Drag & drop across the whole window ---- */
+  var dragDepth = 0;
+  function hasFiles(e) {
+    return e.dataTransfer &&
+      Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') !== -1;
+  }
+  window.addEventListener('dragenter', function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth++;
+    dragOverlay.classList.add('active');
+  });
+  window.addEventListener('dragover', function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  });
+  window.addEventListener('dragleave', function (e) {
+    if (!hasFiles(e)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) dragOverlay.classList.remove('active');
+  });
+  window.addEventListener('drop', function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    dragOverlay.classList.remove('active');
+    var files = e.dataTransfer.files;
+    if (files && files[0]) handleFile(files[0]);
+  });
+
+  /* ---- Load the README by default ---- */
+  function loadDefault() {
+    var fallback = defaultDocEl ? defaultDocEl.textContent.replace(/^\n/, '') : '# Markdown Viewer\n\nDrop a .md file to begin.';
+    // When served over http(s), prefer the live README.md so edits to it show up.
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      fetch('README.md', { cache: 'no-store' })
+        .then(function (res) { return res.ok ? res.text() : Promise.reject(new Error('not found')); })
+        .then(function (text) { loadMarkdown('README.md', text); })
+        .catch(function () { loadMarkdown('README.md', fallback); });
+    } else {
+      loadMarkdown('README.md', fallback);
+    }
+  }
+  loadDefault();
+
+  /* ---- Desktop menu & quit wiring (Electron only) ---- */
+  if (window.desktopBridge) {
+    window.desktopBridge.onMenuOpen(function () { pickFile(); });
+    window.desktopBridge.onMenuSave(function () { saveFile(); });
+    window.desktopBridge.onMenuToggleTheme(function () { themeBtn.click(); });
+    window.desktopBridge.onBeforeQuit(function () {
+      // Mirror the browser's unsaved-changes guard, then allow the quit to proceed.
+      var ok = !dirty || window.confirm('You have unsaved changes. Quit without saving?');
+      if (ok) window.desktopBridge.confirmQuit();
+    });
+  }
+})();
+</script>
+</body>
+</html>
